@@ -34,6 +34,7 @@ function renderStats() {
       }
     }
   }
+  const previous = [...$('stats').querySelectorAll('strong')].map(node => node.textContent);
   $('stats').innerHTML = [
     stat('Часы за месяц', number(hours.day + hours.night) + ' <em>ч</em>', 'По табелю · ' + fmt(selected, { month: 'long' }), 'clock', 'hero'),
     stat('Сотрудники', objectPeople().length, site === 'all' ? 'На трёх объектах' : 'На объекте', 'people', ''),
@@ -41,6 +42,9 @@ function renderStats() {
     stat('Ночные смены', sums.night, number(hours.night) + ' ч в табеле', 'moon', 'night-stat'),
     stat('Неявки', sums.sick + sums.leave + sums.absent, 'Больничные, отгулы, прогулы', 'medical', '')
   ].join('');
+  $('stats').querySelectorAll('strong').forEach((node, index) => {
+    if (previous.length && previous[index] !== node.textContent) node.classList.add('value-changed');
+  });
 }
 
 const displayMark = value => typeof value === 'number' ? number(value) : value;
@@ -82,7 +86,7 @@ function mobileRow(person) {
   return `<div class="mobile-row">${personLabel(person)}<div class="mobile-fields">${fields}</div></div>`;
 }
 
-function renderSheet() {
+function renderSheet(motion = '') {
   const days = weekOf(selected), first = days[0], last = days.at(-1);
   const query = $('query').value.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е');
   const rows = objectPeople().filter(person => (person.name + ' ' + person.role).toLocaleLowerCase('ru').replaceAll('ё', 'е').includes(query));
@@ -94,31 +98,49 @@ function renderSheet() {
   const head = days.map(date => `<th scope="col" class="${iso(date) === iso(today()) ? 'current' : ''}">${weekday(date)} <b>${date.getDate()}</b></th>`).join('');
   const body = rows.map(person => personRows(person, days)).join('');
   const empty = '<div class="empty">Сотрудники не найдены <button class="pill" data-clear>Сбросить поиск</button></div>';
+  $('desktop').dataset.motion = motion;
+  $('mobile').dataset.motion = motion;
   $('desktop').innerHTML = rows.length ? `<table><thead><tr><th scope="col">Сотрудник</th><th scope="col">Смена</th>${head}<th scope="col">За неделю</th></tr></thead>${body}</table>` : empty;
-  $('mobile').innerHTML = rows.length ? rows.map(mobileRow).join('') : empty;
+  $('mobile').innerHTML = rows.length ? '<div>' + rows.map(mobileRow).join('') + '</div>' : empty;
   $('foot-count').textContent = 'Сотрудников в списке · ' + rows.length;
 }
 
-function render() {
-  $('sites').innerHTML = [{ id: 'all', name: 'Все объекты' }, ...sites].map(item => {
-    const count = people.filter(p => item.id === 'all' || p.site === item.id).length;
-    return `<button aria-pressed="${site === item.id}" data-site="${item.id}">${site === item.id ? '<i></i>' : ''}${item.name}<small>${count}</small></button>`;
-  }).join('');
+const siteOptions = [{ id: 'all', name: 'Все объекты' }, ...sites];
+$('sites').innerHTML = siteOptions.map(item => {
+  const count = people.filter(p => item.id === 'all' || p.site === item.id).length;
+  return `<button data-site="${item.id}"><i></i>${item.name}<small>${count}</small></button>`;
+}).join('');
+
+let summaryPeriod;
+function render(motion = '') {
+  for (const button of $('sites').children) {
+    button.setAttribute('aria-pressed', String(site === button.dataset.site));
+  }
   $('mobile-site').value = site;
   $('today').setAttribute('aria-pressed', String(iso(selected) === iso(today())));
-  renderStats();
-  renderSheet();
+  const period = site + '.' + iso(selected).slice(0, 7);
+  if (summaryPeriod !== period) {
+    renderStats();
+    summaryPeriod = period;
+  }
+  renderSheet(motion);
+}
+
+function changeSite(next) {
+  if (next === site) return;
+  site = next;
+  render('switch');
 }
 
 function goMonth(delta) {
   selected = new Date(selected.getFullYear(), selected.getMonth() + delta, 1, 12);
-  render();
+  render(delta > 0 ? 'forward' : 'back');
 }
 function goWeek(delta) {
   const days = weekOf(selected);
   const boundary = delta < 0 ? days[0] : days.at(-1);
   selected = at(boundary, boundary.getDate() + delta);
-  render();
+  render(delta > 0 ? 'forward' : 'back');
 }
 function tell(message) {
   clearTimeout(toastTimer);
@@ -130,19 +152,25 @@ document.querySelectorAll('[data-icon]').forEach(node => node.innerHTML = icon(n
 $('legend').innerHTML = Object.entries(codes).map(([code, type]) =>
   `<span class="legend-item ${type}"><b>${code}</b>${types[type].label}</span>`
 ).join('');
-$('mobile-site').innerHTML = [{ id: 'all', name: 'Все объекты' }, ...sites]
+$('mobile-site').innerHTML = siteOptions
   .map(item => `<option value="${item.id}">${item.name}</option>`).join('');
-$('mobile-site').onchange = () => { site = $('mobile-site').value; render(); };
+$('mobile-site').onchange = () => changeSite($('mobile-site').value);
 $('sites').onclick = event => {
   const button = event.target.closest('[data-site]');
-  if (button) { site = button.dataset.site; render(); $('sites').querySelector('[aria-pressed="true"]').focus({ preventScroll: true }); }
+  if (button) changeSite(button.dataset.site);
 };
-$('query').oninput = renderSheet;
+$('query').oninput = () => renderSheet();
 $('prev-month').onclick = () => goMonth(-1);
 $('next-month').onclick = () => goMonth(1);
 $('prev-week').onclick = () => goWeek(-1);
 $('next-week').onclick = () => goWeek(1);
-$('today').onclick = () => { selected = today(); render(); };
+$('today').onclick = () => {
+  const next = today();
+  if (iso(selected) === iso(next)) return;
+  const motion = next > selected ? 'forward' : 'back';
+  selected = next;
+  render(motion);
+};
 $('add').onclick = () => {
   const view = $('desktop').offsetWidth ? $('desktop') : $('mobile');
   const first = view.querySelector(`input[data-date="${iso(selected)}"]`);
@@ -151,7 +179,12 @@ $('add').onclick = () => {
 document.querySelector('.sheet').onclick = event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.dataset.day) { selected = parse(button.dataset.day); renderSheet(); $('daystrip').querySelector('.active').focus({ preventScroll: true }); }
+  if (button.dataset.day && button.dataset.day !== iso(selected)) {
+    const motion = button.dataset.day > iso(selected) ? 'forward' : 'back';
+    selected = parse(button.dataset.day);
+    render(motion);
+    $('daystrip').querySelector('.active').focus({ preventScroll: true });
+  }
   if (button.hasAttribute('data-clear')) { $('query').value = ''; renderSheet(); $('query').focus(); }
 };
 const sheet = document.querySelector('.sheet');
@@ -191,10 +224,14 @@ function commit(input, keepInvalid = false) {
   const total = sheet.querySelector(`[data-total="${person}"]`);
   if (total) total.textContent = number(weeklyHours(weekOf(selected).map(d => marks(person, d))));
   renderStats();
-  if (!persisted) tell('Отметка сохранена до закрытия страницы. Хранилище браузера недоступно.');
+  if (persisted) input.classList.add('just-saved');
+  else tell('Отметка сохранена до закрытия страницы. Хранилище браузера недоступно.');
   return true;
 }
 
+sheet.addEventListener('animationend', event => {
+  if (event.animationName === 'mark-saved') event.target.classList.remove('just-saved');
+});
 sheet.addEventListener('focusin', event => {
   if (event.target.matches('.mark-input')) event.target.select();
 });

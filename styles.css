@@ -31,6 +31,8 @@ button svg,[data-icon] svg,.legend svg,.stat svg {width:17px;height:17px;flex-sh
 .controls,.stats,.sheet {margin-top:15px}
 .controls {padding:9px}.controls nav {display:flex;gap:3px;padding:3px;background:#173a470a;border-radius:13px;overflow:auto;scrollbar-width:thin}
 #sites button {display:flex;align-items:center;gap:9px;border-radius:10px;min-height:38px;padding:0 14px;white-space:nowrap;color:var(--muted);font-weight:650}
+#sites button {position:relative;padding-left:22px}
+#sites i {position:absolute;left:9px;opacity:0}#sites [aria-pressed=true] i {opacity:1}
 #sites small {font-size:11px;padding:1px 7px;background:#e4ecee;border-radius:15px}#sites button[aria-pressed=true] {background:white;color:var(--ink);box-shadow:0 2px 6px #173a4717}#sites button[aria-pressed=true] small {background:#fff0df;color:#a54706}#sites i,.local i {width:7px;height:7px;border-radius:100%;background:#ff7b17}
 .period {gap:10px;margin-top:8px}.switch,.pill,.arrow,.secondary,.search {border:1px solid var(--hair);background:#ffffffb8;border-radius:11px}
 .switch b {min-width:120px;text-align:center;font-size:13px}.switch button,.arrow {width:37px;height:36px;border-radius:9px}.switch button:hover,.arrow:hover,.secondary:hover {background:#e8f1f3}.pill,.secondary {min-height:36px;padding:0 14px}
@@ -85,3 +87,31 @@ thead th:nth-child(2) {text-align:left}
 }
 @media (max-width:370px){.top .primary{max-width:118px;line-height:1.2}.brand p{max-width:140px}.sheet-head .search{flex-basis:100%}.avatar{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+@media (prefers-reduced-motion:no-preference) {
+  #sites button, #sites small, .arrow, .switch button, .mark-input {
+    transition:background-color 160ms ease-out, border-color 160ms ease-out, color 140ms ease-out, box-shadow 160ms ease-out;
+  }
+  #sites i {transition:opacity 150ms ease-out}
+  .primary {transition:filter 160ms ease-out}
+  [data-motion="forward"] {--sheet-x:6px;--sheet-y:0px}
+  [data-motion="back"] {--sheet-x:-6px;--sheet-y:0px}
+  [data-motion="switch"] {--sheet-x:0px;--sheet-y:3px}
+  :is([data-motion="forward"],[data-motion="back"],[data-motion="switch"]) > * {
+    animation:sheet-arrive 190ms cubic-bezier(.2,.7,.25,1);
+  }
+  .value-changed {animation:value-arrive 180ms ease-out}
+  .mark-input.just-saved {animation:mark-saved 380ms ease-out}
+}
+@keyframes sheet-arrive {
+  from {opacity:.72;transform:translate(var(--sheet-x),var(--sheet-y))}
+  to {opacity:1;transform:translate(0,0)}
+}
+@keyframes value-arrive {
+  from {opacity:.7;transform:translateY(2px)}
+  to {opacity:1;transform:translateY(0)}
+}
+@keyframes mark-saved {
+  from {box-shadow:0 0 0 2px rgb(34 138 110 / .36)}
+  to {box-shadow:0 0 0 2px transparent}
+}
