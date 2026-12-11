@@ -45,24 +45,59 @@ export function baseEntry(id, date) {
   }
   return { type, hours: working(type) ? (id % 4 === 0 ? 8 : 12) : 0 };
 }
-const prefix = 'smena-timesheet.v1.';
-const memory = new Map();
-export function entry(id, date) {
-  const key = prefix + id + '.' + iso(date);
-  try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (saved && Object.hasOwn(types, saved.type) && Number.isFinite(saved.hours)) return saved;
-  } catch { /* Storage can be disabled. */ }
-  return memory.get(key) || baseEntry(id, date);
+export const shifts = ['day', 'night'];
+export const codes = Object.fromEntries(Object.entries(types)
+  .filter(([type]) => !working(type))
+  .map(([type, meta]) => [meta.short, type]));
+
+export function normalizeMark(raw) {
+  const text = raw.trim().toUpperCase().replace(',', '.');
+  if (text === '') return '';
+  if (Object.hasOwn(codes, text)) return text;
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
+  const hours = Number(text);
+  return hours > 0 && hours <= 24 && Number.isInteger(hours * 2) ? hours : null;
 }
-export function saveEntry(id, date, value) {
-  const key = prefix + id + '.' + iso(date);
+
+const memory = new Map();
+
+function stored(key) {
+  if (memory.has(key)) return memory.get(key);
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function marks(id, date) {
+  const suffix = id + '.' + iso(date);
+  let legacy = baseEntry(id, date);
+  try {
+    const saved = JSON.parse(stored('smena-timesheet.v1.' + suffix));
+    if (saved && Object.hasOwn(types, saved.type) && Number.isFinite(saved.hours)) legacy = saved;
+  } catch { /* An unreadable record falls back to the sample schedule. */ }
+  const result = { day: '', night: '' };
+  if (working(legacy.type)) result[legacy.type] = legacy.hours;
+  else result.day = types[legacy.type].short;
+  for (const shift of shifts) {
+    const raw = stored('smena-timesheet.v2.' + suffix + '.' + shift);
+    if (raw !== null) {
+      const value = normalizeMark(raw);
+      if (value !== null) result[shift] = value;
+    }
+  }
+  return result;
+}
+
+export function saveMark(id, date, shift, value) {
+  const key = 'smena-timesheet.v2.' + id + '.' + iso(date) + '.' + shift;
+  try {
+    localStorage.setItem(key, String(value));
     memory.delete(key);
     return true;
   } catch {
-    memory.set(key, value);
+    memory.set(key, String(value));
     return false;
   }
 }

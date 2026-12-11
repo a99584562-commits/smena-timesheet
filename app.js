@@ -1,4 +1,4 @@
-import { sites, people, types, working, iso, parse, at, lastDay, weekOf, entry, saveEntry } from './model.js';
+import { sites, people, types, working, iso, parse, at, lastDay, weekOf, shifts, codes, marks, saveMark, normalizeMark } from './model.js';
 import { icon } from './icons.js';
 
 const $ = id => document.getElementById(id);
@@ -19,31 +19,67 @@ const stat = (title, value, note, glyph, kind) => `<article class="glass stat ${
 
 function renderStats() {
   const sums = { day: 0, night: 0, sick: 0, leave: 0, absent: 0 };
-  let hours = 0, dayHours = 0, nightHours = 0;
+  const hours = { day: 0, night: 0 };
   for (const person of objectPeople()) {
     for (let day = 1; day <= lastDay(selected); day++) {
-      const value = entry(person.id, at(selected, day));
-      if (value.type !== 'off') sums[value.type]++;
-      hours += value.hours;
-      if (value.type === 'day') dayHours += value.hours;
-      if (value.type === 'night') nightHours += value.hours;
+      const values = marks(person.id, at(selected, day));
+      for (const shift of shifts) {
+        const value = values[shift];
+        if (typeof value === 'number') {
+          sums[shift]++;
+          hours[shift] += value;
+        } else if (value && value !== 'В') {
+          sums[codes[value]]++;
+        }
+      }
     }
   }
   $('stats').innerHTML = [
-    stat('Часы за месяц', number(hours) + ' <em>ч</em>', 'По табелю · ' + fmt(selected, { month: 'long' }), 'clock', 'hero'),
+    stat('Часы за месяц', number(hours.day + hours.night) + ' <em>ч</em>', 'По табелю · ' + fmt(selected, { month: 'long' }), 'clock', 'hero'),
     stat('Сотрудники', objectPeople().length, site === 'all' ? 'На трёх объектах' : 'На объекте', 'people', ''),
-    stat('Дневные смены', sums.day, number(dayHours) + ' ч в табеле', 'sun', 'day-stat'),
-    stat('Ночные смены', sums.night, number(nightHours) + ' ч в табеле', 'moon', 'night-stat'),
+    stat('Дневные смены', sums.day, number(hours.day) + ' ч в табеле', 'sun', 'day-stat'),
+    stat('Ночные смены', sums.night, number(hours.night) + ' ч в табеле', 'moon', 'night-stat'),
     stat('Неявки', sums.sick + sums.leave + sums.absent, 'Больничные, отгулы, прогулы', 'medical', '')
   ].join('');
 }
 
-function mark(person, date, compact) {
-  const value = entry(person.id, date);
-  const type = types[value.type];
-  const hours = number(value.hours) + ' ч';
-  const label = working(value.type) ? (compact ? hours : type.label + ' · ' + hours) : (compact ? type.short : type.label);
-  return `<button class="stamp ${value.type}" data-person="${person.id}" data-date="${iso(date)}" title="${type.label}" aria-label="${person.name}, ${shortDate(date)}, ${type.label}${working(value.type) ? ', ' + hours : ''}">${icon(type.icon)}<span>${label}</span></button>`;
+const displayMark = value => typeof value === 'number' ? number(value) : value;
+const markClass = (shift, value) => typeof value === 'number' ? shift : (codes[value] || 'blank');
+const shiftLabel = shift => `<span class="shift-label ${shift}">${icon(types[shift].icon)}${types[shift].short}</span>`;
+
+function field(person, date, shift, value) {
+  return `<input class="mark-input ${markClass(shift, value)}" type="text"
+    data-person="${person.id}" data-date="${iso(date)}" data-shift="${shift}"
+    aria-label="${person.name}, ${shortDate(date)}, ${types[shift].short}"
+    aria-describedby="entry-guide legend" value="${displayMark(value)}" placeholder="·"
+    autocomplete="off" autocapitalize="characters" spellcheck="false">`;
+}
+
+function weeklyHours(values) {
+  let total = 0;
+  for (const pair of values) {
+    for (const shift of shifts) if (typeof pair[shift] === 'number') total += pair[shift];
+  }
+  return total;
+}
+
+function personRows(person, days) {
+  const values = days.map(date => marks(person.id, date));
+  const rows = shifts.map(shift => {
+    const cells = days.map((date, index) => '<td>' + field(person, date, shift, values[index][shift]) + '</td>').join('');
+    const name = shift === 'day' ? `<th rowspan="2" scope="rowgroup" class="employee">${personLabel(person)}</th>` : '';
+    const total = shift === 'day' ? `<td rowspan="2" class="total"><b data-total="${person.id}">${number(weeklyHours(values))}</b> <small>ч</small></td>` : '';
+    return `<tr>${name}<th scope="row" class="shift-heading">${shiftLabel(shift)}</th>${cells}${total}</tr>`;
+  }).join('');
+  return '<tbody>' + rows + '</tbody>';
+}
+
+function mobileRow(person) {
+  const values = marks(person.id, selected);
+  const fields = shifts.map(shift =>
+    `<label class="mobile-shift">${shiftLabel(shift)}${field(person, selected, shift, values[shift])}</label>`
+  ).join('');
+  return `<div class="mobile-row">${personLabel(person)}<div class="mobile-fields">${fields}</div></div>`;
 }
 
 function renderSheet() {
@@ -56,13 +92,10 @@ function renderSheet() {
   $('range').textContent = days.length === 1 ? shortDate(first) : first.getDate() + ' – ' + shortDate(last);
   $('daystrip').innerHTML = days.map(date => `<button class="${iso(date) === iso(selected) ? 'active' : ''}" aria-pressed="${iso(date) === iso(selected)}" data-day="${iso(date)}"><small>${weekday(date)}</small>${date.getDate()}</button>`).join('');
   const head = days.map(date => `<th scope="col" class="${iso(date) === iso(today()) ? 'current' : ''}">${weekday(date)} <b>${date.getDate()}</b></th>`).join('');
-  const body = rows.map(person => {
-    const total = days.reduce((sum, date) => sum + entry(person.id, date).hours, 0);
-    return `<tr><th scope="row">${personLabel(person)}</th>${days.map(date => '<td>' + mark(person, date, true) + '</td>').join('')}<td class="total">${number(total)} <small>ч</small></td></tr>`;
-  }).join('');
+  const body = rows.map(person => personRows(person, days)).join('');
   const empty = '<div class="empty">Сотрудники не найдены <button class="pill" data-clear>Сбросить поиск</button></div>';
-  $('desktop').innerHTML = rows.length ? `<table><thead><tr><th scope="col">Сотрудник</th>${head}<th scope="col">За неделю</th></tr></thead><tbody>${body}</tbody></table>` : empty;
-  $('mobile').innerHTML = rows.length ? rows.map(person => '<div class="mobile-row">' + personLabel(person) + mark(person, selected, false) + '</div>').join('') : empty;
+  $('desktop').innerHTML = rows.length ? `<table><thead><tr><th scope="col">Сотрудник</th><th scope="col">Смена</th>${head}<th scope="col">За неделю</th></tr></thead>${body}</table>` : empty;
+  $('mobile').innerHTML = rows.length ? rows.map(mobileRow).join('') : empty;
   $('foot-count').textContent = 'Сотрудников в списке · ' + rows.length;
 }
 
@@ -87,26 +120,6 @@ function goWeek(delta) {
   selected = at(boundary, boundary.getDate() + delta);
   render();
 }
-function syncHours() {
-  const chosen = $('form').elements.shift.value;
-  $('hours-field').hidden = !working(chosen);
-  $('hours').disabled = !working(chosen);
-}
-function loadEditorValue() {
-  if (!$('date').value || !$('date').validity.valid) return;
-  const value = entry(Number($('employee').value), parse($('date').value));
-  $('form').elements.shift.value = value.type;
-  $('hours').value = value.hours || 12;
-  syncHours();
-}
-function edit(id, key) {
-  const roster = objectPeople();
-  $('employee').innerHTML = roster.map(p => `<option value="${p.id}">${p.name} · ${siteName(p.site)}</option>`).join('');
-  $('employee').value = String(id ?? roster[0].id);
-  $('date').value = key || iso(selected);
-  loadEditorValue();
-  $('editor').showModal();
-}
 function tell(message) {
   clearTimeout(toastTimer);
   $('toast').textContent = message;
@@ -114,11 +127,8 @@ function tell(message) {
   toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3200);
 }
 document.querySelectorAll('[data-icon]').forEach(node => node.innerHTML = icon(node.dataset.icon));
-$('choices').innerHTML = Object.entries(types).map(([key, type]) =>
-  `<label class="choice ${key}"><input type="radio" name="shift" value="${key}" required><span>${icon(type.icon)}${type.label}</span></label>`
-).join('');
-$('legend').innerHTML = Object.entries(types).map(([key, type]) =>
-  `<span class="legend-item ${key}">${icon(type.icon)}${working(key) ? type.short : type.label}</span>`
+$('legend').innerHTML = Object.entries(codes).map(([code, type]) =>
+  `<span class="legend-item ${type}"><b>${code}</b>${types[type].label}</span>`
 ).join('');
 $('mobile-site').innerHTML = [{ id: 'all', name: 'Все объекты' }, ...sites]
   .map(item => `<option value="${item.id}">${item.name}</option>`).join('');
@@ -133,28 +143,88 @@ $('next-month').onclick = () => goMonth(1);
 $('prev-week').onclick = () => goWeek(-1);
 $('next-week').onclick = () => goWeek(1);
 $('today').onclick = () => { selected = today(); render(); };
-$('add').onclick = () => edit();
+$('add').onclick = () => {
+  const view = $('desktop').offsetWidth ? $('desktop') : $('mobile');
+  const first = view.querySelector(`input[data-date="${iso(selected)}"]`);
+  (first || $('query')).focus();
+};
 document.querySelector('.sheet').onclick = event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.hasAttribute('data-person')) edit(Number(button.dataset.person), button.dataset.date);
   if (button.dataset.day) { selected = parse(button.dataset.day); renderSheet(); $('daystrip').querySelector('.active').focus({ preventScroll: true }); }
   if (button.hasAttribute('data-clear')) { $('query').value = ''; renderSheet(); $('query').focus(); }
 };
-$('close').onclick = $('cancel').onclick = () => $('editor').close();
-$('employee').onchange = $('date').onchange = loadEditorValue;
-$('choices').onchange = syncHours;
-$('form').onsubmit = event => {
-  event.preventDefault();
-  const id = Number($('employee').value);
-  const type = $('form').elements.shift.value;
-  selected = parse($('date').value);
-  const persisted = saveEntry(id, selected, { type, hours: working(type) ? $('hours').valueAsNumber : 0 });
-  $('editor').close();
-  render();
-  const focusTarget = [...document.querySelectorAll(`[data-person="${id}"][data-date="${iso(selected)}"]`)].find(node => node.offsetWidth);
-  (focusTarget || $('add')).focus({ preventScroll: true });
-  tell(persisted ? 'Отметка сохранена' : 'Хранилище недоступно. Отметка сохранена до закрытия страницы.');
-};
-window.addEventListener('storage', () => { renderStats(); renderSheet(); });
+const sheet = document.querySelector('.sheet');
+
+function syncField(input, value) {
+  input.value = displayMark(value);
+  input.defaultValue = input.value;
+  input.className = 'mark-input ' + markClass(input.dataset.shift, value);
+  input.removeAttribute('aria-invalid');
+}
+
+function commit(input, keepInvalid = false) {
+  if (input.value === input.defaultValue) return true;
+  const { person, date, shift } = input.dataset;
+  const day = parse(date);
+  const pair = marks(person, day);
+  const value = normalizeMark(input.value);
+  const other = pair[shift === 'day' ? 'night' : 'day'];
+  let error;
+  if (value === null) error = 'Введите часы от 0,5 до 24 с шагом 0,5 или букву Б, О, П, В.';
+  else if (typeof value === 'number' && typeof other === 'number' && value + other > 24) {
+    error = 'Сумма дневных и ночных часов за дату превышает 24.';
+  }
+  if (error) {
+    tell(error);
+    if (keepInvalid) {
+      input.setAttribute('aria-invalid', 'true');
+      input.select();
+    } else {
+      syncField(input, pair[shift]);
+    }
+    return false;
+  }
+  const persisted = saveMark(person, day, shift, value);
+  const selector = `input[data-person="${person}"][data-date="${date}"][data-shift="${shift}"]`;
+  sheet.querySelectorAll(selector).forEach(node => syncField(node, value));
+  const total = sheet.querySelector(`[data-total="${person}"]`);
+  if (total) total.textContent = number(weeklyHours(weekOf(selected).map(d => marks(person, d))));
+  renderStats();
+  if (!persisted) tell('Отметка сохранена до закрытия страницы. Хранилище браузера недоступно.');
+  return true;
+}
+
+sheet.addEventListener('focusin', event => {
+  if (event.target.matches('.mark-input')) event.target.select();
+});
+sheet.addEventListener('focusout', event => {
+  if (event.target.matches('.mark-input')) commit(event.target);
+});
+sheet.addEventListener('keydown', event => {
+  const input = event.target;
+  if (!input.matches('.mark-input') || event.isComposing) return;
+  if (event.key === 'Escape') {
+    syncField(input, marks(input.dataset.person, parse(input.dataset.date))[input.dataset.shift]);
+    input.blur();
+  } else if (event.key === 'Enter' || event.key === 'Tab') {
+    if (!commit(input, true)) event.preventDefault();
+    else if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
+  }
+});
+window.addEventListener('pagehide', () => {
+  if (document.activeElement?.matches('.mark-input')) commit(document.activeElement);
+});
+window.addEventListener('storage', () => {
+  for (const input of sheet.querySelectorAll('.mark-input')) {
+    if (input === document.activeElement && input.value !== input.defaultValue) continue;
+    const { person, date, shift } = input.dataset;
+    syncField(input, marks(person, parse(date))[shift]);
+  }
+  const days = weekOf(selected);
+  for (const total of sheet.querySelectorAll('[data-total]')) {
+    total.textContent = number(weeklyHours(days.map(date => marks(total.dataset.total, date))));
+  }
+  renderStats();
+});
 render();

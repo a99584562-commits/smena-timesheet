@@ -24,17 +24,9 @@
   <div class="sheet-head"><div><h2>График сотрудников</h2><p id="subtitle"></p></div>
   <label class="search"><span data-icon="search"></span><input id="query" type="search" aria-label="Поиск по имени или должности" placeholder="Найти сотрудника"></label></div>
   <div class="toolbar"><div class="week"><button id="prev-week" class="arrow" aria-label="Предыдущая неделя" data-icon="left"></button><b id="range"></b><button id="next-week" class="arrow" aria-label="Следующая неделя" data-icon="right"></button></div><div class="legend" id="legend"></div></div>
-  <div id="daystrip" class="daystrip"></div><div id="desktop"></div><div id="mobile"></div>
-  <div class="sheet-foot"><span id="foot-count"></span><span id="edit-hint">Нажмите на отметку, чтобы изменить смену</span></div>
+  <p class="entry-guide" id="entry-guide">Введите часы или код в ячейку</p><div id="daystrip" class="daystrip"></div><div id="desktop"></div><div id="mobile"></div>
+  <div class="sheet-foot"><span id="foot-count"></span><span id="edit-hint">Tab — следующая ячейка · Esc — отменить ввод</span></div>
 </section>
 </main>
-<dialog id="editor" aria-labelledby="editor-title"><form id="form">
-  <div class="dialog-head"><h2 id="editor-title">Отметка в табеле</h2><button type="button" class="arrow" aria-label="Закрыть" id="close" data-icon="close"></button></div>
-  <label class="field">Сотрудник<select required id="employee"></select></label>
-  <label class="field">Дата<input type="date" required id="date"></label>
-  <fieldset><legend>Тип отметки</legend><div class="choices" id="choices"></div></fieldset>
-  <label class="field" id="hours-field">Продолжительность, ч<input id="hours" type="number" step="0.5" min="0.5" max="24" inputmode="decimal" required></label>
-  <div class="actions"><button type="button" class="secondary" id="cancel">Отмена</button><button type="submit" class="primary">Сохранить</button></div>
-</form></dialog>
 <div id="toast" role="status"></div>
 </body></html>
